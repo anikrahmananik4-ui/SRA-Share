@@ -74,16 +74,21 @@ wss.on('connection', (ws) => {
         if (peerId && senderInfo) {
           connectedPeers.set(peerId, { ws, info: { ...senderInfo, lastSeen: Date.now() } });
         }
-
-        // Broadcast current peer list to all connected clients
         broadcastPeerList();
-      } else if (type === 'TRANSFER_REQUEST' || type === 'TRANSFER_ACCEPT' || type === 'TRANSFER_REJECT' || type === 'TRANSFER_PAUSE' || type === 'TRANSFER_RESUME' || type === 'TRANSFER_CANCEL') {
-        // Forward to target peer or broadcast
+      } else if (
+        type === 'TRANSFER_REQUEST' ||
+        type === 'TRANSFER_ACCEPT' ||
+        type === 'TRANSFER_REJECT' ||
+        type === 'TRANSFER_PROGRESS' ||
+        type === 'TRANSFER_PAUSE' ||
+        type === 'TRANSFER_RESUME' ||
+        type === 'TRANSFER_CANCEL'
+      ) {
         const targetId = data.targetId;
         if (targetId && connectedPeers.has(targetId)) {
           connectedPeers.get(targetId)?.ws.send(JSON.stringify(data));
         } else {
-          // Broadcast to all except sender
+          // Broadcast to all other connected clients
           wss.clients.forEach((client) => {
             if (client !== ws && client.readyState === WebSocket.OPEN) {
               client.send(JSON.stringify(data));
@@ -91,14 +96,56 @@ wss.on('connection', (ws) => {
           });
         }
       } else if (type === 'PIN_PAIR_REQUEST') {
-        // Echo PIN verification
-        ws.send(JSON.stringify({
-          type: 'PIN_PAIR_RESPONSE',
-          senderId: hostDevice.id,
-          senderInfo: hostDevice,
-          payload: { success: true, message: 'PIN Verified Successfully' },
-          timestamp: Date.now()
-        }));
+        const pin = payload?.pin;
+        let targetPeer = Array.from(connectedPeers.values()).find(
+          (p) => p.info.pin === pin && p.info.id !== senderId
+        );
+
+        if (targetPeer) {
+          targetPeer.ws.send(
+            JSON.stringify({
+              type: 'PIN_PAIR_SUCCESS',
+              senderId: data.senderId,
+              senderInfo: data.senderInfo,
+              payload: { pairedWith: data.senderInfo },
+              timestamp: Date.now(),
+            })
+          );
+          ws.send(
+            JSON.stringify({
+              type: 'PIN_PAIR_SUCCESS',
+              senderId: targetPeer.info.id,
+              senderInfo: targetPeer.info,
+              payload: { pairedWith: targetPeer.info },
+              timestamp: Date.now(),
+            })
+          );
+        } else {
+          // Broadcast pair confirmation to all connected peers
+          wss.clients.forEach((client) => {
+            if (client !== ws && client.readyState === WebSocket.OPEN) {
+              client.send(
+                JSON.stringify({
+                  type: 'PIN_PAIR_SUCCESS',
+                  senderId: data.senderId,
+                  senderInfo: data.senderInfo,
+                  payload: { pin, pairedWith: data.senderInfo },
+                  timestamp: Date.now(),
+                })
+              );
+            }
+          });
+
+          ws.send(
+            JSON.stringify({
+              type: 'PIN_PAIR_SUCCESS',
+              senderId: 'server',
+              senderInfo: hostDevice,
+              payload: { pin, pairedWith: senderInfo || hostDevice },
+              timestamp: Date.now(),
+            })
+          );
+        }
       }
     } catch (err) {
       console.error('Error handling WebSocket message:', err);

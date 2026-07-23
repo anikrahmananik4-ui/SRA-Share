@@ -159,6 +159,19 @@ export default function App() {
             files: data.payload.files,
             transferId: data.payload.transferId,
           });
+        } else if (data.type === 'PIN_PAIR_SUCCESS') {
+          soundEffects.playComplete();
+          const pairedPeer: DeviceInfo = data.payload?.pairedWith || data.senderInfo;
+          if (pairedPeer && pairedPeer.id !== hostNodeId) {
+            setDiscoveredDevices((prev) => {
+              const exists = prev.some((d) => d.id === pairedPeer.id);
+              if (!exists) {
+                return [{ ...pairedPeer, isTrusted: true, isFavorite: true }, ...prev];
+              }
+              return prev.map((d) => (d.id === pairedPeer.id ? { ...d, isTrusted: true, isFavorite: true } : d));
+            });
+            appStorage.saveDevice(pairedPeer);
+          }
         }
       } catch {
         // ignore
@@ -173,6 +186,33 @@ export default function App() {
 
   // Pairing Handlers
   const handlePairByPin = (pin: string) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'PIN_PAIR_REQUEST',
+          senderId: hostNodeId,
+          senderInfo: {
+            id: hostNodeId,
+            name: settings.deviceName,
+            avatar: settings.deviceAvatar,
+            os: settings.deviceOS,
+            ip: localIp,
+            port: 3000,
+            batteryLevel: 98,
+            storageFreeGB: 120,
+            storageTotalGB: 256,
+            signalStrength: 98,
+            isTrusted: true,
+            isFavorite: true,
+            pin: settings.pinPairingCode || '123456',
+            lastSeen: Date.now(),
+          },
+          payload: { pin },
+          timestamp: Date.now(),
+        })
+      );
+    }
+
     const pairedDevice: DeviceInfo = {
       id: `pin_${pin}_${Date.now()}`,
       name: `Paired Node (${pin})`,
@@ -267,7 +307,7 @@ export default function App() {
     options: { encrypt: boolean; compress: boolean }
   ) => {
     const hostSender: DeviceInfo = {
-      id: 'host_local',
+      id: hostNodeId,
       name: settings.deviceName,
       avatar: settings.deviceAvatar,
       os: settings.deviceOS,
@@ -313,7 +353,30 @@ export default function App() {
       setTransfers((prev) => [newTask, ...prev]);
       appStorage.saveTransfer(newTask);
 
-      // Execute Chunk Upload Simulation / Server Stream
+      // Send WebSocket transfer request signal to receiving peer
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: 'TRANSFER_REQUEST',
+            senderId: hostNodeId,
+            senderInfo: hostSender,
+            targetId: selectedDevice.id,
+            payload: {
+              transferId,
+              files: selectedFiles.map((f) => ({
+                id: f.id,
+                name: f.name,
+                size: f.size,
+                type: f.type,
+                category: f.category,
+              })),
+            },
+            timestamp: Date.now(),
+          })
+        );
+      }
+
+      // Execute Chunk Upload Stream to server
       executeChunkedUpload(newTask, fileObj.blob as Blob);
     }
 
@@ -408,11 +471,11 @@ export default function App() {
   };
 
   // Receive Flow Accept Handler
-  const handleAcceptReceive = () => {
+  const handleAcceptReceive = async () => {
     if (!incomingRequest) return;
 
     const hostReceiver: DeviceInfo = {
-      id: 'host_local',
+      id: hostNodeId,
       name: settings.deviceName,
       avatar: settings.deviceAvatar,
       os: settings.deviceOS,
@@ -430,16 +493,40 @@ export default function App() {
     };
 
     for (const fileObj of incomingRequest.files) {
+      let receivedBlob: Blob | undefined = fileObj.blob;
+
+      try {
+        const res = await fetch(`/api/download/${incomingRequest.transferId}`);
+        if (res.ok) {
+          receivedBlob = await res.blob();
+        }
+      } catch {
+        // Fallback
+      }
+
+      const receivedFile: FileItem = {
+        id: generateUniqueId('file'),
+        name: fileObj.name,
+        size: receivedBlob?.size || fileObj.size,
+        type: fileObj.type || 'application/octet-stream',
+        category: fileObj.category || 'document',
+        blob: receivedBlob,
+        dataUrl:
+          fileObj.type?.startsWith('image/') && receivedBlob
+            ? URL.createObjectURL(receivedBlob)
+            : fileObj.dataUrl,
+      };
+
       const newTask: TransferTask = {
         id: generateUniqueId('rcv'),
-        file: fileObj,
+        file: receivedFile,
         sender: incomingRequest.sender,
         receiver: hostReceiver,
         direction: 'receive',
         status: 'completed',
         progress: 100,
-        transferredBytes: fileObj.size,
-        totalBytes: fileObj.size,
+        transferredBytes: receivedFile.size,
+        totalBytes: receivedFile.size,
         speedBps: 25 * 1024 * 1024, // 25 MB/s
         avgSpeedBps: 20 * 1024 * 1024,
         maxSpeedBps: 35 * 1024 * 1024,
@@ -454,7 +541,19 @@ export default function App() {
 
       setTransfers((prev) => [newTask, ...prev]);
       appStorage.saveTransfer(newTask);
-      setFiles((prev) => [fileObj, ...prev]);
+      setFiles((prev) => [receivedFile, ...prev]);
+    }
+
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'TRANSFER_ACCEPT',
+          senderId: hostNodeId,
+          targetId: incomingRequest.sender.id,
+          payload: { transferId: incomingRequest.transferId },
+          timestamp: Date.now(),
+        })
+      );
     }
 
     setIncomingRequest(null);
