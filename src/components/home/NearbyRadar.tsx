@@ -129,8 +129,9 @@ export const NearbyRadar: React.FC<NearbyRadarProps> = ({
         })}
 
         {discoveredDevices.length === 0 && (
-          <div className="absolute bottom-3 text-center text-xs text-neutral-400 font-medium bg-neutral-900/80 px-4 py-1.5 rounded-full border border-neutral-800">
-            Searching for nearby devices on same WiFi...
+          <div className="absolute bottom-3 flex items-center gap-2 text-xs text-neutral-300 font-medium bg-neutral-900/90 px-4 py-2 rounded-full border border-neutral-800 shadow-xl">
+            <Wifi className="w-3.5 h-3.5 text-blue-400 animate-pulse" />
+            <span>Scanning subnet... Use PIN/QR pair if peer is offline</span>
           </div>
         )}
       </div>

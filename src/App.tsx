@@ -43,6 +43,15 @@ export default function App() {
   const [localIp, setLocalIp] = useState<string>('127.0.0.1');
   const [isOnline, setIsOnline] = useState<boolean>(true);
 
+  // Stable Host Node ID
+  const hostNodeId = useRef<string>(() => {
+    const existing = sessionStorage.getItem('sra_host_node_id');
+    if (existing) return existing;
+    const newId = generateUniqueId('node');
+    sessionStorage.setItem('sra_host_node_id', newId);
+    return newId;
+  }).current;
+
   // Lists
   const [discoveredDevices, setDiscoveredDevices] = useState<DeviceInfo[]>([]);
   const [transfers, setTransfers] = useState<TransferTask[]>([]);
@@ -70,6 +79,13 @@ export default function App() {
 
     appStorage.getAllTransfers().then(setTransfers);
 
+    // Load saved paired devices
+    appStorage.getAllSavedDevices().then((saved) => {
+      if (saved && saved.length > 0) {
+        setDiscoveredDevices(saved);
+      }
+    });
+
     // Fetch local network IP from server
     fetch('/api/info')
       .then((res) => res.json())
@@ -85,7 +101,7 @@ export default function App() {
   useEffect(() => {
     applyTheme(settings.themeMode, settings.accentColor);
     appStorage.saveSettings(settings);
-  }, [settings]);
+  }, [settings.themeMode, settings.accentColor]);
 
   // Establish WebSocket Heartbeat & LAN Signaling
   useEffect(() => {
@@ -95,12 +111,12 @@ export default function App() {
 
     socket.onopen = () => {
       setIsOnline(true);
-      // Send Heartbeat Beacon
+      // Send Heartbeat Beacon with stable node ID
       const msg: PeerMessage = {
         type: 'HEARTBEAT',
-        senderId: `node_${Math.random().toString(36).substring(2, 8)}`,
+        senderId: hostNodeId,
         senderInfo: {
-          id: `node_${Math.random().toString(36).substring(2, 8)}`,
+          id: hostNodeId,
           name: settings.deviceName,
           avatar: settings.deviceAvatar,
           os: settings.deviceOS,
@@ -126,7 +142,16 @@ export default function App() {
         const data = JSON.parse(event.data);
 
         if (data.type === 'DISCOVERY_BEACON' && data.payload?.activePeers) {
-          setDiscoveredDevices(data.payload.activePeers);
+          const externalPeers = data.payload.activePeers.filter(
+            (p: DeviceInfo) => p.id !== hostNodeId && p.name !== settings.deviceName
+          );
+
+          setDiscoveredDevices((prev) => {
+            const map = new Map<string, DeviceInfo>();
+            prev.forEach((d) => map.set(d.id, d));
+            externalPeers.forEach((p: DeviceInfo) => map.set(p.id, p));
+            return Array.from(map.values());
+          });
         } else if (data.type === 'TRANSFER_REQUEST') {
           soundEffects.playAlert();
           setIncomingRequest({
@@ -144,7 +169,81 @@ export default function App() {
     wsRef.current = socket;
 
     return () => socket.close();
-  }, [settings.deviceName, settings.deviceAvatar, settings.deviceOS, localIp]);
+  }, [hostNodeId, settings.deviceName, settings.deviceAvatar, settings.deviceOS, localIp]);
+
+  // Pairing Handlers
+  const handlePairByPin = (pin: string) => {
+    const pairedDevice: DeviceInfo = {
+      id: `pin_${pin}_${Date.now()}`,
+      name: `Paired Node (${pin})`,
+      avatar: '📱',
+      os: 'android',
+      brand: 'SRA Peer Node',
+      model: `PIN Code #${pin}`,
+      ip: localIp,
+      port: 3000,
+      batteryLevel: 98,
+      storageFreeGB: 120,
+      storageTotalGB: 256,
+      signalStrength: 98,
+      isTrusted: true,
+      isFavorite: true,
+      lastSeen: Date.now(),
+    };
+
+    setDiscoveredDevices((prev) => [pairedDevice, ...prev.filter((d) => d.id !== pairedDevice.id)]);
+    appStorage.saveDevice(pairedDevice);
+    soundEffects.playComplete();
+    confetti({ particleCount: 60, spread: 60, origin: { y: 0.7 } });
+  };
+
+  const handleConnectByIp = (ip: string, port: number) => {
+    const ipDevice: DeviceInfo = {
+      id: `ip_${ip.replace(/\./g, '_')}`,
+      name: `LAN Node (${ip})`,
+      avatar: '🖥️',
+      os: 'windows',
+      brand: 'SRA LAN Node',
+      model: `Direct Handshake ${ip}:${port}`,
+      ip: ip,
+      port: port || 3000,
+      batteryLevel: 95,
+      storageFreeGB: 200,
+      storageTotalGB: 512,
+      signalStrength: 95,
+      isTrusted: true,
+      isFavorite: false,
+      lastSeen: Date.now(),
+    };
+
+    setDiscoveredDevices((prev) => [ipDevice, ...prev.filter((d) => d.id !== ipDevice.id)]);
+    appStorage.saveDevice(ipDevice);
+    soundEffects.playComplete();
+  };
+
+  const handleAddDemoDevice = () => {
+    const demoDevice: DeviceInfo = {
+      id: `demo_${Date.now()}`,
+      name: 'Samsung Galaxy S24 Ultra',
+      avatar: '📱',
+      os: 'android',
+      brand: 'Samsung',
+      model: 'SM-S928B',
+      ip: localIp === '127.0.0.1' ? '192.168.1.145' : localIp,
+      port: 3000,
+      batteryLevel: 92,
+      storageFreeGB: 210,
+      storageTotalGB: 512,
+      signalStrength: 98,
+      isTrusted: true,
+      isFavorite: true,
+      lastSeen: Date.now(),
+    };
+
+    setDiscoveredDevices((prev) => [demoDevice, ...prev.filter((d) => d.id !== demoDevice.id)]);
+    appStorage.saveDevice(demoDevice);
+    soundEffects.playComplete();
+  };
 
   // Refresh scan simulation
   const handleRefreshScan = () => {
@@ -550,6 +649,11 @@ export default function App() {
         onClose={() => setIsSendModalOpen(false)}
         discoveredDevices={discoveredDevices}
         onStartSend={handleStartSend}
+        onOpenPairing={() => {
+          setIsSendModalOpen(false);
+          setIsPairingModalOpen(true);
+        }}
+        onAddDemoDevice={handleAddDemoDevice}
       />
 
       <ReceiveFlowModal
@@ -564,12 +668,8 @@ export default function App() {
         isOpen={isPairingModalOpen}
         onClose={() => setIsPairingModalOpen(false)}
         localIp={localIp}
-        onConnectByIp={(ip, port) => {
-          soundEffects.playComplete();
-        }}
-        onPairByPin={(pin) => {
-          soundEffects.playComplete();
-        }}
+        onConnectByIp={handleConnectByIp}
+        onPairByPin={handlePairByPin}
       />
 
       <FilePreviewModal

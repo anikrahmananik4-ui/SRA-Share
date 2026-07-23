@@ -9,6 +9,8 @@ interface SendFlowModalProps {
   onClose: () => void;
   discoveredDevices: DeviceInfo[];
   onStartSend: (files: FileItem[], selectedDevice: DeviceInfo, options: { encrypt: boolean; compress: boolean }) => void;
+  onOpenPairing?: () => void;
+  onAddDemoDevice?: () => void;
 }
 
 export const SendFlowModal: React.FC<SendFlowModalProps> = ({
@@ -16,15 +18,26 @@ export const SendFlowModal: React.FC<SendFlowModalProps> = ({
   onClose,
   discoveredDevices,
   onStartSend,
+  onOpenPairing,
+  onAddDemoDevice,
 }) => {
   const [selectedFiles, setSelectedFiles] = useState<FileItem[]>([]);
-  const [selectedDevice, setSelectedDevice] = useState<DeviceInfo | null>(discoveredDevices[0] || null);
+  const [selectedDevice, setSelectedDevice] = useState<DeviceInfo | null>(null);
   const [enableEncryption, setEnableEncryption] = useState(true);
   const [enableCompression, setEnableCompression] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+
+  // Auto-select first device when list changes or opens
+  React.useEffect(() => {
+    if (discoveredDevices.length > 0) {
+      if (!selectedDevice || !discoveredDevices.some((d) => d.id === selectedDevice.id)) {
+        setSelectedDevice(discoveredDevices[0]);
+      }
+    }
+  }, [discoveredDevices, selectedDevice]);
 
   if (!isOpen) return null;
 
@@ -230,8 +243,45 @@ export const SendFlowModal: React.FC<SendFlowModalProps> = ({
             </h4>
 
             {discoveredDevices.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
-                No nearby WiFi devices auto-discovered yet. Ensure recipient device is open or scan QR code.
+              <div className="p-5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 space-y-3">
+                <div className="flex items-start gap-3">
+                  <Smartphone className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                  <div>
+                    <p className="font-bold">No nearby WiFi devices auto-discovered yet.</p>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
+                      Pair a device using PIN, IP, or QR Code to send files immediately.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {onOpenPairing && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.playTap();
+                        onOpenPairing();
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>Pair via PIN / QR</span>
+                    </button>
+                  )}
+
+                  {onAddDemoDevice && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.playTap();
+                        onAddDemoDevice();
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-neutral-200 dark:bg-neutral-800 hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 font-bold text-xs"
+                    >
+                      + Add Target Receiver Node
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
