@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant amoled (&:where(.amoled, .amoled *));
+
+@layer base {
+  :root {
+    --color-primary: #2563eb;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html.amoled {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply transition-colors duration-200 antialiased;
+  }
+
+  /* AMOLED pure black override */
+  html.amoled body {
+    background-color: #000000 !important;
+  }
+
+  html.amoled .amoled\:bg-black,
+  html.amoled .amoled\:bg-neutral-950 {
+    background-color: #000000 !important;
+  }
+
+  html.amoled .amoled\:border-neutral-900 {
+    border-color: #171717 !important;
+  }
+}
+
+/* Custom smooth animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(37, 99, 235, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(37, 99, 235, 0.5);
+  }
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 2.5s infinite ease-in-out;
+}
