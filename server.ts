@@ -82,7 +82,8 @@ wss.on('connection', (ws) => {
         type === 'TRANSFER_PROGRESS' ||
         type === 'TRANSFER_PAUSE' ||
         type === 'TRANSFER_RESUME' ||
-        type === 'TRANSFER_CANCEL'
+        type === 'TRANSFER_CANCEL' ||
+        type === 'TRANSFER_READY'
       ) {
         const targetId = data.targetId;
         if (targetId && connectedPeers.has(targetId)) {
@@ -98,10 +99,11 @@ wss.on('connection', (ws) => {
       } else if (type === 'PIN_PAIR_REQUEST') {
         const pin = payload?.pin;
         let targetPeer = Array.from(connectedPeers.values()).find(
-          (p) => p.info.pin === pin && p.info.id !== senderId
+          (p) => p.info.pin && p.info.pin.toString().trim() === pin?.toString().trim() && p.info.id !== senderId
         );
 
         if (targetPeer) {
+          // Notify target peer
           targetPeer.ws.send(
             JSON.stringify({
               type: 'PIN_PAIR_SUCCESS',
@@ -111,6 +113,7 @@ wss.on('connection', (ws) => {
               timestamp: Date.now(),
             })
           );
+          // Notify requester
           ws.send(
             JSON.stringify({
               type: 'PIN_PAIR_SUCCESS',
@@ -121,9 +124,9 @@ wss.on('connection', (ws) => {
             })
           );
         } else {
-          // Broadcast pair confirmation to all connected peers
+          // Broadcast pair request match to all connected peers
           wss.clients.forEach((client) => {
-            if (client !== ws && client.readyState === WebSocket.OPEN) {
+            if (client.readyState === WebSocket.OPEN) {
               client.send(
                 JSON.stringify({
                   type: 'PIN_PAIR_SUCCESS',
@@ -135,16 +138,6 @@ wss.on('connection', (ws) => {
               );
             }
           });
-
-          ws.send(
-            JSON.stringify({
-              type: 'PIN_PAIR_SUCCESS',
-              senderId: 'server',
-              senderInfo: hostDevice,
-              payload: { pin, pairedWith: senderInfo || hostDevice },
-              timestamp: Date.now(),
-            })
-          );
         }
       }
     } catch (err) {
@@ -161,16 +154,16 @@ wss.on('connection', (ws) => {
 });
 
 function broadcastPeerList() {
-  const peersList = Array.from(connectedPeers.values()).map(p => p.info);
+  const peersList = Array.from(connectedPeers.values()).map((p) => p.info);
   const msg = JSON.stringify({
     type: 'DISCOVERY_BEACON',
     senderId: hostDevice.id,
     senderInfo: hostDevice,
     payload: { activePeers: peersList },
-    timestamp: Date.now()
+    timestamp: Date.now(),
   });
 
-  wss.clients.forEach(client => {
+  wss.clients.forEach((client) => {
     if (client.readyState === WebSocket.OPEN) {
       client.send(msg);
     }

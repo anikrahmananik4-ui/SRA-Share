@@ -17,6 +17,7 @@ export interface DeviceInfo {
   signalStrength: number; // dBm or percentage 0 - 100
   isTrusted: boolean;
   isFavorite: boolean;
+  pin?: string;
   lastSeen: number; // timestamp
 }
 
@@ -92,6 +93,8 @@ export interface NetworkStats {
 
 export type ThemeMode = 'light' | 'dark' | 'amoled' | 'dynamic';
 export type AccentColor = 'blue' | 'purple' | 'emerald' | 'amber' | 'rose' | 'cyan';
+
+export type NavTab = 'home' | 'transfer' | 'files' | 'devices' | 'history' | 'settings';
 
 export interface AppSettings {
   deviceName: string;
